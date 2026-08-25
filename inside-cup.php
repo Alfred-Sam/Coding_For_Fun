@@ -599,7 +599,7 @@
                 </div>
 
                 <div class="hp-box">
-                    <div class="hp-label hp-monster-label">Monster: <span id="monster-hp-text">5</span>/5</div>
+                    <div class="hp-label hp-monster-label">Monster: <span id="monster-hp-text">5</span>/<span id="monster-max-hp-text">5</span></div>
                     <div class="bar-bg">
                         <div class="bar-fill monster-fill" id="monster-hp-bar"></div>
                     </div>
@@ -644,14 +644,13 @@
     <script>
         /* SCRIPT GAME HIT AND SLASH */
         const MAX_PLAYER_HP = 10;
-        const MAX_MONSTER_HP = 5;
         const BASE_BUTTON_LIFESPAN = 3000;
         const BASE_SPAWN_INTERVAL = 1500;
         const MONSTER_EMOJIS = ['👾', '👹', '👺', '👻', '🐉', '🤖', '👽', '🗿', '🕷️', '🧟'];
 
         let currentLevel = 1;
         let playerHP = MAX_PLAYER_HP;
-        let monsterHP = MAX_MONSTER_HP;
+        let monsterHP = 5;
         let isGameStarted = false;
         let isPaused = false;
         let isCountingDown = false;
@@ -663,6 +662,7 @@
         const levelDisplay = document.getElementById('level-display');
         const playerHpText = document.getElementById('player-hp-text');
         const monsterHpText = document.getElementById('monster-hp-text');
+        const monsterMaxHpText = document.getElementById('monster-max-hp-text');
         const playerHpBar = document.getElementById('player-hp-bar');
         const monsterHpBar = document.getElementById('monster-hp-bar');
         const monsterEl = document.getElementById('monster');
@@ -743,8 +743,20 @@
             }
         }
 
-        function getLifespan() { return Math.max(300, BASE_BUTTON_LIFESPAN - (currentLevel - 1) * 200); }
-        function getSpawnInterval() { return Math.max(300, BASE_SPAWN_INTERVAL - (currentLevel - 1) * 500); }
+        function getMaxMonsterHP(level) {
+            // Level 1 = 5 HP. Naik seimbang +1 HP per level
+            return 5 + (level - 1);
+        }
+
+        function getLifespan() {
+            // Level 1 tetap 3000ms (3 detik). Berkurang halus per level (-100ms) dengan batas minimal aman
+            return Math.max(1000, BASE_BUTTON_LIFESPAN - (currentLevel - 1) * 100);
+        }
+
+        function getSpawnInterval() {
+            // Level 1 tetap 1500ms (1.5 detik). Berkurang halus per level (-70ms) agar gap tidak langsung curam
+            return Math.max(650, BASE_SPAWN_INTERVAL - (currentLevel - 1) * 70);
+        }
 
         function startGame() {
             initAudio();
@@ -756,7 +768,7 @@
         function initGame() {
             currentLevel = 1;
             playerHP = MAX_PLAYER_HP;
-            monsterHP = MAX_MONSTER_HP;
+            monsterHP = getMaxMonsterHP(currentLevel);
             isGameOver = false;
             isPaused = false;
             isCountingDown = false;
@@ -772,11 +784,13 @@
         }
 
         function updateUI() {
+            const maxMHP = getMaxMonsterHP(currentLevel);
             levelDisplay.innerText = `LV ${currentLevel}`;
             playerHpText.innerText = playerHP;
-            playerHpBar.style.width = `${(playerHP / MAX_PLAYER_HP) * 100}%`;
-            monsterHpText.innerText = monsterHP;
-            monsterHpBar.style.width = `${(monsterHP / MAX_MONSTER_HP) * 100}%`;
+            playerHpBar.style.width = `${Math.max(0, Math.min(100, (playerHP / MAX_PLAYER_HP) * 100))}%`;
+            monsterHpText.innerText = Math.max(0, monsterHP);
+            if (monsterMaxHpText) monsterMaxHpText.innerText = maxMHP;
+            monsterHpBar.style.width = `${Math.max(0, Math.min(100, (monsterHP / maxMHP) * 100))}%`;
         }
 
         function startSpawning() {
@@ -851,7 +865,8 @@
                 type: type,
                 lifespan: lifespan,
                 startTime: startTime,
-                animationFrame: null
+                animationFrame: null,
+                isHandled: false
             };
 
             const animateRing = (now) => {
@@ -875,10 +890,14 @@
                 }
             };
 
-            btn.onclick = (e) => {
+            const handleInteraction = (e) => {
+                e.preventDefault();
                 e.stopPropagation();
                 handleButtonClick(buttonObj);
             };
+
+            btn.addEventListener('pointerdown', handleInteraction);
+            btn.addEventListener('click', handleInteraction);
 
             playfield.appendChild(btn);
             activeButtons.push(buttonObj);
@@ -896,7 +915,8 @@
         }
 
         function handleButtonClick(buttonObj) {
-            if (isGameOver || isPaused || isCountingDown) return;
+            if (isGameOver || isPaused || isCountingDown || buttonObj.isHandled) return;
+            buttonObj.isHandled = true;
 
             const type = buttonObj.type;
             removeButton(buttonObj);
@@ -906,6 +926,8 @@
                 triggerMonsterHit();
                 monsterHP--;
                 if (monsterHP <= 0) {
+                    monsterHP = 0;
+                    updateUI();
                     nextLevel();
                 } else {
                     updateUI();
@@ -919,6 +941,9 @@
         }
 
         function handleButtonTimeout(buttonObj) {
+            if (buttonObj.isHandled) return;
+            buttonObj.isHandled = true;
+
             const type = buttonObj.type;
             removeButton(buttonObj);
 
@@ -967,7 +992,7 @@
 
         function nextLevel() {
             currentLevel++;
-            monsterHP = MAX_MONSTER_HP + (currentLevel - 1) * 2;
+            monsterHP = getMaxMonsterHP(currentLevel);
             monsterEl.innerText = MONSTER_EMOJIS[(currentLevel - 1) % MONSTER_EMOJIS.length];
             updateUI();
             clearPlayfield();
